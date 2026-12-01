@@ -1,0 +1,13 @@
+{
+  "name": "kdb-performance-analysis-live",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "node server.mjs"
+  },
+  "dependencies": {
+    "express": "4.21.2",
+    "node-q": "^2.7.0",
+    "pg": "^8.13.1"
+  }
+}

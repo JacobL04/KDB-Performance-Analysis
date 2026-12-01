@@ -1,0 +1,136 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>kdb+ vs PostgreSQL</title>
+  <style>
+    body { font-family: system-ui, sans-serif; max-width: 960px; margin: 0 auto; padding: 24px 16px; }
+    form { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-end; }
+    label { display: flex; flex-direction: column; gap: 4px; font-size: 0.9rem; }
+    select, input, button { font: inherit; padding: 6px 8px; }
+    input { width: 70px; }
+    .note { color: #666; font-size: 0.9rem; }
+    .error { color: #b42318; }
+    table { border-collapse: collapse; width: 100%; margin-top: 16px; font-size: 0.9rem; }
+    th, td { border: 1px solid #ccc; padding: 6px 8px; text-align: right; }
+    th { background: #f2f2f2; }
+    th:nth-child(-n+3), td:nth-child(-n+3) { text-align: left; }
+    .scroll { overflow-x: auto; }
+  </style>
+</head>
+<body>
+  <h1>kdb+ vs PostgreSQL</h1>
+  <p class="note">Daily S&amp;P 500 prices, 2013 to 2018. Pick a query, a table size and a database, then run it.</p>
+
+  <form id="form">
+    <label>Database
+      <select name="db">
+        <option value="both">Both</option>
+        <option value="kdb">kdb+</option>
+        <option value="postgres">PostgreSQL (SQL)</option>
+      </select>
+    </label>
+    <label>Query
+      <select name="query">
+        <option value="stockPrices">stockPrices: AAPL closes, Jan 29 to Feb 7 2018</option>
+        <option value="dailyVolume">dailyVolume: volume per stock per day, same dates</option>
+        <option value="closingPrices">closingPrices: every stock's close on Feb 7 2018</option>
+      </select>
+    </label>
+    <label>Rows in table
+      <select name="size">
+        <option value="10000">10,000</option>
+        <option value="50000">50,000</option>
+        <option value="100000">100,000</option>
+        <option value="250000">250,000</option>
+        <option value="619040">619,040 (all)</option>
+      </select>
+    </label>
+    <label>Clients at once
+      <select name="clients">
+        <option>1</option><option>2</option><option>4</option><option>8</option><option>16</option>
+      </select>
+    </label>
+    <label>Runs per client
+      <input name="runs" type="number" min="1" max="500" value="20">
+    </label>
+    <button id="run">Run</button>
+    <button id="clear" type="button">Clear</button>
+  </form>
+  <p class="note">
+    1 client measures plain latency. More clients send the query at the same time, which shows congestion:
+    how latency grows and how many queries per second each database can handle. Times are in milliseconds.
+  </p>
+  <p id="error" class="error"></p>
+
+  <div class="scroll">
+    <table>
+      <thead>
+        <tr>
+          <th>Database</th><th>Query</th><th>Table rows</th><th>Clients</th>
+          <th>Mean</th><th>p50</th><th>p95</th><th>p99</th><th>Max</th><th>Queries/s</th><th>Rows returned</th>
+        </tr>
+      </thead>
+      <tbody id="results"></tbody>
+    </table>
+  </div>
+
+  <script>
+    const form = document.getElementById("form");
+    const runButton = document.getElementById("run");
+    const errorText = document.getElementById("error");
+    const results = document.getElementById("results");
+    const names = { kdb: "kdb+", postgres: "PostgreSQL" };
+    const ms = (x) => (x < 1 ? x.toFixed(3) : x.toFixed(2));
+
+    // Opened straight from disk, the page calls the server on localhost:3000.
+    // Served by the server itself, it uses the same address it came from.
+    const API = location.protocol === "file:" ? "http://localhost:3000" : "";
+    const notRunning = "Can't reach the server. In the frontend folder, run npm start, then click Run again.";
+
+    async function callApi(path) {
+      let res;
+      try {
+        res = await fetch(API + path);
+      } catch {
+        throw new Error(notRunning);
+      }
+      const body = await res.json();
+      if (!res.ok) throw new Error(body.error);
+      return body;
+    }
+
+    callApi("/api/health").catch((err) => (errorText.textContent = err.message));
+
+    form.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const choice = Object.fromEntries(new FormData(form));
+      const dbList = choice.db === "both" ? ["kdb", "postgres"] : [choice.db];
+      runButton.disabled = true;
+      runButton.textContent = "Running…";
+      errorText.textContent = "";
+      // One database at a time, so they never compete for the same CPU.
+      for (const db of dbList) {
+        const params = new URLSearchParams({ ...choice, db });
+        try {
+          const r = await callApi("/api/run?" + params);
+          const row = results.insertRow(0);
+          for (const value of [
+            names[db], choice.query, Number(choice.size).toLocaleString(), choice.clients,
+            ms(r.mean), ms(r.p50), ms(r.p95), ms(r.p99), ms(r.max), r.qps.toFixed(1), r.rows.toLocaleString(),
+          ]) {
+            row.insertCell().textContent = value;
+          }
+        } catch (err) {
+          errorText.textContent = err.message;
+        }
+      }
+      runButton.disabled = false;
+      runButton.textContent = "Run";
+    });
+
+    document.getElementById("clear").addEventListener("click", () => (results.innerHTML = ""));
+  </script>
+</body>
+</html>
