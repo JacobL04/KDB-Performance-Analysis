@@ -1,0 +1,220 @@
+\section{Results}\label{sec:results}
+% Rubric row: "Experimental Reproduction and Extension".
+% The result figures and tab:latency-full fill in automatically: run
+% bench/run_benchmarks.py, then bench/make_charts.py, then compile this report
+% (see bench/README.md).
+
+This section has the results of the final run on 3 December 2026
+(\path{results/benchmark.csv}). Each value in Figures~\ref{fig:latency-size}
+and~\ref{fig:throughput-clients} and in Table~\ref{tab:latency-full} is the
+median of 3 repetitions of one test. Each client ran the query 100 times per
+test, so a test with 1 client times 100 queries and a test with 16 clients
+times 1,600. The figures have one panel for each query, and both axes of each
+panel are logarithmic.
+
+kdb+ was faster than PostgreSQL in every test, and Table~\ref{tab:predictions}
+compares the results with the predictions in Section~\ref{sec:expected}.
+
+\begin{table}[htbp]
+\centering
+\caption{The predictions from Section~\ref{sec:expected} and the results.}
+\label{tab:predictions}
+\small
+\begin{tabularx}{\linewidth}{@{}l >{\raggedright\arraybackslash}p{2.1cm}
+  >{\raggedright\arraybackslash}X@{}}
+\toprule
+Prediction & Result & Evidence \\
+\midrule
+(P1) kdb+ is faster & Confirmed & kdb+ was faster for each query, at each data
+  volume and with each number of clients
+  (Sections~\ref{sec:results-latency} and~\ref{sec:results-concurrency}) \\
+(P2) Latency grows linearly & Mostly confirmed for PostgreSQL; partly for
+  kdb+ & PostgreSQL grew close to linearly up to 250,000 rows, and less above
+  that, where it used a parallel scan. Inside kdb+, the time grew with the rows
+  at the larger data volumes, but the end-to-end latency of kdb+ stayed almost
+  flat (Section~\ref{sec:results-latency}) \\
+(P3) kdb+ throughput is constant & Partly confirmed & kdb+ throughput first
+  went up, and then stopped at the limit of one thread. PostgreSQL throughput
+  kept growing up to 16 clients (Section~\ref{sec:results-concurrency}) \\
+(P4) kdb+ loads faster & Confirmed & kdb+ loaded 2.2 to 4.2 times faster
+  (Section~\ref{sec:results-ingestion}) \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{Query Latency and Data Volume}\label{sec:results-latency}
+Figure~\ref{fig:latency-size} shows the median (p50) latency with 1 client at
+each data volume, and Table~\ref{tab:latency-full} gives the values at the
+full 619,040 rows. These latencies are end to end: the benchmark server
+measures them from the start of the query to the end of decoding the result.
+
+The answer to Q1 is different for the two systems. The kdb+ latency stayed
+almost flat: from 10,000 to 619,040 rows the data grew 62 times, but the kdb+
+latency only grew 1.6 times for stockPrices (0.133 to 0.219\,ms), 1.1 times for
+dailyVolume (0.917 to 1.016\,ms) and 1.3 times for closingPrices (0.226 to
+0.287\,ms). The PostgreSQL latency, on the other hand, grew with the data: 25
+times for stockPrices (0.450 to 11.281\,ms), 19 times for closingPrices (0.516
+to 10.007\,ms) and 2.7 times for dailyVolume (4.060 to 11.148\,ms). So the gap
+between the two systems grows with the data, and for stockPrices PostgreSQL was
+3.4 times slower at 10,000 rows and 52 times slower at 619,040 rows.
+
+dailyVolume grew less then the other two queries in PostgreSQL, because it
+groups and sorts 4,040 rows at every data volume. That work, plus sending the
+4,040 rows to the client, is a fixed cost, so the scan is only part of the
+time. The direct timings below show the same thing.
+
+\begin{figure}[htbp]
+\centering
+\resultfig{latency_vs_size}{Run the benchmark scripts to make this figure. It
+shows how the median (p50) latency changes with the data volume.}
+\caption{Query latency against data volume, one client.}
+\label{fig:latency-size}
+\end{figure}
+
+\begin{table}[htbp]
+\centering
+\caption{Latency and throughput at the full 619,040 rows, one client.}
+\label{tab:latency-full}
+\IfFileExists{generated/latency_full_table.tex}{\input{generated/latency_full_table.tex}}{%
+\begin{tabular}{@{}llrrr@{}}
+\toprule
+Query & System & p50 (ms) & p95 (ms) & Throughput (queries/s) \\
+\midrule
+stockPrices   & kdb+       & -- & -- & -- \\
+              & PostgreSQL & -- & -- & -- \\
+dailyVolume   & kdb+       & -- & -- & -- \\
+              & PostgreSQL & -- & -- & -- \\
+closingPrices & kdb+       & -- & -- & -- \\
+              & PostgreSQL & -- & -- & -- \\
+\bottomrule
+\end{tabular}}
+\end{table}
+
+Table~\ref{tab:first-query} has the direct query timings
+(Section~\ref{sec:method-direct}). Each kdb+ value is the median total that
+\texttt{\textbackslash t:10000} gave for 10,000 runs, divided by 10,000, and
+each PostgreSQL value is the mean \texttt{Execution Time} of 10 runs. The
+measured values are in \path{results/direct_kdb.csv} and
+\path{results/direct_postgres.csv}, and our first measurements, from a
+different machine, are in \path{results/direct_timings/}.
+
+The difference between Table~\ref{tab:first-query} and
+Table~\ref{tab:latency-full} is the cost of sending the result and decoding it
+in Node.js. At 619,040 rows, the three queries take 0.088, 0.243 and
+0.070\,ms inside kdb+ but 0.219, 1.016 and 0.287\,ms end to end, so this fixed
+cost is about 0.13\,ms for stockPrices, 0.8\,ms for the 4,040 rows of
+dailyVolume and 0.22\,ms for closingPrices. It's almost the same at each data
+volume, and it's most of the kdb+ latency. For PostgreSQL, the queries take
+11.16, 10.39 and 10.01\,ms inside the database and 11.28, 11.15 and 10.01\,ms
+end to end, so the fixed cost is only a small part of its latency.
+
+Inside the databases, kdb+ was 27 to 184 times faster than PostgreSQL. From
+10,000 to 619,040 rows, the kdb+ time grew 18 times for stockPrices, 8 times
+for closingPrices and 2.5 times for dailyVolume, close to linearly at the
+larger data volumes. The PostgreSQL time grew 38, 34 and 3.9 times, but from
+250,000 rows on, its parallel scan made it grow less than the rows.
+
+\begin{table}[htbp]
+\centering
+\caption[Mean time of one query run, timed directly in each system.]{Mean time
+of one query run in milliseconds, timed directly in each system: kdb+ with
+\texttt{\textbackslash t:10000}, PostgreSQL with \texttt{EXPLAIN ANALYZE}.}
+\label{tab:first-query}
+\small
+\begin{tabular}{@{}llrrrrr@{}}
+\toprule
+& & \multicolumn{5}{c}{Rows} \\
+\cmidrule(l){3-7}
+Query & System & 10,000 & 50,000 & 100,000 & 250,000 & 619,040 \\
+\midrule
+stockPrices   & kdb+       & 0.0049 & 0.0103 & 0.0182 & 0.0405 & 0.0883 \\
+              & PostgreSQL & 0.29   & 1.25   & 2.45   & 7.07   & 11.16  \\
+dailyVolume   & kdb+       & 0.0983 & 0.1215 & 0.1352 & 0.1647 & 0.2432 \\
+              & PostgreSQL & 2.66   & 3.56   & 4.61   & 6.93   & 10.39  \\
+closingPrices & kdb+       & 0.0088 & 0.0125 & 0.0182 & 0.0341 & 0.0700 \\
+              & PostgreSQL & 0.29   & 1.05   & 2.03   & 6.26   & 10.01  \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Throughput and Concurrency}\label{sec:results-concurrency}
+Figure~\ref{fig:throughput-clients} shows the throughput at 619,040 rows with
+1 to 16 clients.
+
+The answer to Q2 is also different for the two systems. The kdb+ throughput
+for stockPrices went from 4,242 to 6,863 queries/s with 2 clients and then
+stayed between 6,635 and 6,963 queries/s, while for closingPrices it grew 3.3
+times, to 11,286 queries/s. The q main thread explains this
+(Section~\ref{sec:arch-concurrency}): with 1 client, q is idle while the result
+goes to the client and the client sends the next query, but with more clients
+there is always a message in the queue, so q doesn't wait. Once the main
+thread is busy all the time, the throughput can't grow any more. We measured
+the CPU use during the tests with 16 clients
+(\path{results/harness_cpu_check.md}), and for stockPrices q used about 83\% of
+its one thread.
+
+The PostgreSQL throughput grew at each step up to 16 clients, 3.8 times for
+both stockPrices and closingPrices. For stockPrices, PostgreSQL then used about
+10.5 of the 16 CPU threads, because each connection has its own process and
+each query also used parallel workers.
+
+For dailyVolume, the benchmark server was the limit for both systems. With 16
+clients, the Node.js process used 92 to 114\% of a CPU thread, while q only
+used 38\% of its thread and PostgreSQL less than 4 of the 16 threads. So the
+dailyVolume throughput shows the limit of the benchmark server (about 1,300
+queries/s for kdb+, and about 340 queries/s for PostgreSQL at 10,000 rows), not
+the limit of the databases. The limit is lower for PostgreSQL because its
+results cost more to decode in Node.js (Section~\ref{sec:threats}).
+
+With more clients, the latency of each query went up in both systems, becuase
+the queries wait for each other. With 16 clients, the kdb+ p50 latency was
+2.28, 11.06 and 1.28\,ms for the three queries and the p99 was 2.71, 22.87 and
+3.94\,ms, while for PostgreSQL the p50 was 42.88, 59.35 and 38.16\,ms and the
+p99 was 86.07, 147.79 and 79.86\,ms. These values agree with the throughput: if
+16 clients complete 1,326 queries/s, each query takes about
+$16 / 1{,}326\,\mathrm{s} \approx 12$\,ms from start to end (Little's law), and
+the measured p50 for dailyVolume in kdb+ was 11.06\,ms.
+
+\begin{figure}[htbp]
+\centering
+\resultfig{throughput_vs_clients}{Run the benchmark scripts to make this
+figure. It shows how the throughput changes with the number of clients.}
+\caption{Throughput against number of concurrent clients, 619,040 rows.}
+\label{fig:throughput-clients}
+\end{figure}
+
+\subsection{Ingestion Rate}\label{sec:results-ingestion}
+Table~\ref{tab:first-load} has the load time and the ingestion rate at each
+data volume. Each load time is the median of 5 loads, and the measured values
+are in \path{results/ingestion.csv}.
+
+The answer to Q3 is that kdb+ reached about 3.4 to 3.5 million rows/s at
+every data volume, while PostgreSQL reached 0.81 million rows/s at 10,000 rows
+and 1.37 to 1.53 million rows/s from 50,000 rows up. So kdb+ was 4.2 times
+faster at 10,000 rows and 2.2 to 2.6 times faster at the larger data volumes,
+and the full dataset loaded in 178\,ms in kdb+ and in 427\,ms in PostgreSQL.
+The PostgreSQL rate is lower at 10,000 rows because each load has a fixed cost,
+like starting the \texttt{COPY} command and the commit, which is a big part of
+a short load. The kdb+ rate is almost constant, so its load time grows
+linearly with the rows.
+
+\begin{table}[htbp]
+\centering
+\caption[Bulk load time and ingestion rate at each data volume.]{Bulk load
+time (median of 5 loads) and ingestion rate at each data volume, from a CSV
+file into an empty table.}
+\label{tab:first-load}
+\begin{tabular}{@{}rrrrr@{}}
+\toprule
+& \multicolumn{2}{c}{kdb+} & \multicolumn{2}{c}{PostgreSQL} \\
+\cmidrule(lr){2-3} \cmidrule(l){4-5}
+Rows & Time (ms) & Million rows/s & Time (ms) & Million rows/s \\
+\midrule
+10,000  & 2.95   & 3.39 & 12.27  & 0.81 \\
+50,000  & 14.17  & 3.53 & 36.60  & 1.37 \\
+100,000 & 28.69  & 3.49 & 67.00  & 1.49 \\
+250,000 & 73.52  & 3.40 & 162.91 & 1.53 \\
+619,040 & 178.18 & 3.47 & 427.23 & 1.45 \\
+\bottomrule
+\end{tabular}
+\end{table}

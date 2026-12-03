@@ -1,0 +1,127 @@
+\section{Architectural Analysis of kdb+}\label{sec:architecture}
+% Project category requirement: design principles, data flow and scalability.
+
+\subsection{Design Principles}\label{sec:arch-principles}
+kdb+ is built on four design principles:
+\begin{itemize}
+  \item \textbf{In-memory storage.} The tables that a process uses most are
+    in memory, so a query doesn't wait for the disk.
+  \item \textbf{Column vectors.} Each column is one vector of values of the
+    same type (Section~\ref{sec:row-vs-column}).
+  \item \textbf{A small interpreter.} One q process holds the data and runs
+    the q code, with no separate server layer, query optimizer or connection
+    pool between the client and the data.
+  \item \textbf{One language for queries and programs.} The same q language
+    defines tables, runs queries and implements servers. Our kdb+ server,
+    \texttt{serve.q}, is just a short q script that loads the data, builds the
+    subsets and then waits for queries.
+\end{itemize}
+These principles suit time-series workloads well. New rows arrive in time
+order, so they're added to the end of each column vector, and since most
+queries read a few columns over a time range, only those vectors are read.
+Operations over a whole column, like a sum or a moving average, are then just
+loops over one vector in memory.
+
+\subsection{Data Model}\label{sec:arch-data-model}
+A kdb+ table is a dictionary that maps each column name to a column vector,
+and all the vectors have the same length. Our loader in \texttt{setup.q} reads
+the Kaggle file into a table with a date column, four float columns, a long
+integer column for the volume and a symbol column for the ticker.
+
+A keyed table is a dictionary that maps a table of key columns to a table of
+value columns. A \texttt{select} with a \texttt{by} phrase returns a keyed
+table, so our dailyVolume query returns a table with the date and the ticker as
+its keys, and the benchmark server removes these keys with \texttt{0!} before
+it sends the result to the client.
+
+A symbol is an interned string: q stores the text of each different symbol
+once, and a symbol column only holds references to these values. Our symbol
+column has 619,040 values but only 505 different tickers, so the text of each
+ticker is stored once and not 1,226 times on average. A comparison like
+\texttt{symbol=\textasciigrave AAPL} compares fixed-size references instead of
+comparing text character by character, while in PostgreSQL the ticker is a
+\texttt{TEXT} value stored in every row.
+
+\subsection{Data Flow: Tickerplant, Real-Time and Historical Databases}\label{sec:arch-dataflow}
+Figure~\ref{fig:kdb-dataflow} shows the standard kdb+ architecture
+\cite{kdbarch}. A feed handler gets data from a market and sends it to the
+tickerplant, which writes each message to a log file and then sends it to its
+subscribers. The main subscriber is the real-time database (RDB), which keeps
+the data of the current day in memory. At the end of each day, the RDB writes
+its data to the historical database (HDB), which is on disk and partitioned by
+date. A gateway sends each client query to the RDB, the HDB or both. If a
+process stops, the tickerplant log lets the RDB recover the data of the
+current day.
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[
+  box/.style={draw, rounded corners, align=center, text width=2.1cm,
+    minimum height=1.1cm, font=\small},
+  used/.style={box, fill=gray!20},
+  arrow/.style={-{Stealth}, thick},
+  lbl/.style={font=\footnotesize, align=center},
+]
+\node[box] (feed) {Feed\\handler};
+\node[box, right=0.9cm of feed] (tp) {Ticker-\\plant};
+\node[box, below=0.7cm of tp] (log) {Log file\\(disk)};
+\node[used, right=0.9cm of tp] (rdb) {RDB\\(memory)};
+\node[box, below=0.7cm of rdb] (hdb) {HDB\\(disk, by date)};
+\node[box, right=0.9cm of rdb, yshift=-0.9cm] (gw) {Gateway};
+\draw[arrow] (feed) -- (tp);
+\draw[arrow] (tp) -- (log);
+\draw[arrow] (tp) -- (rdb);
+\draw[arrow] (rdb) -- node[lbl, left] {end of day} (hdb);
+\draw[arrow] (gw) -- (rdb);
+\draw[arrow] (gw) -- (hdb);
+\end{tikzpicture}
+\caption[The standard kdb+ data flow.]{The standard kdb+ data flow. This
+project used only the shaded part: one q process with in-memory tables.}
+\label{fig:kdb-dataflow}
+\end{figure}
+
+We only used one part of this architecture: one q process with in-memory
+tables, like an RDB. Our process, \texttt{serve.q}, loads the Kaggle file once
+when it starts, and the data doesn't change after that. We didn't use a feed
+handler, a tickerplant, a log file, an HDB or a gateway
+(Section~\ref{sec:scope} says why).
+
+\subsection{Execution and Concurrency Model}\label{sec:arch-concurrency}
+A q process has one main thread for client messages, and it answers one
+message at a time. If more clients send queries at the same time, their
+messages wait in a queue untill the main thread is free. This is the mode we
+tested (\texttt{-p 5001}), and in it the throughput of one q process can't be
+higher than the throughput of one thread.
+
+kdb+ has two options for parallel work:
+\begin{itemize}
+  \item \textbf{Secondary threads.} The \texttt{-s} parameter sets the number
+    of secondary threads \cite{kdbcmdline}, and the main thread can split one
+    task across them, for example with the \texttt{peach} keyword (parallel
+    each) or over the partitions of a database. The main thread still gets
+    the messages one at a time, though.
+  \item \textbf{Multithreaded input mode.} A negative port, for example
+    \texttt{-p -5001}, starts this mode, where each connection has its own
+    thread but queries can't change global variables. KX writes that this
+    mode ``is designed for serving in-memory static data to an externally
+    constrained number of clients'' \cite{kdblisteningport}.
+\end{itemize}
+Our data is static and in memory, and we have at most 16 clients, so this
+mode fits our workload, but we didn't test it because we ran out of time
+(Section~\ref{sec:future-work}).
+
+PostgreSQL works differently: it starts one process for each connection, so
+queries from different clients runs on different CPU cores at the same time,
+and one query can also use parallel workers (Section~\ref{sec:postgres-intro}).
+Section~\ref{sec:results-concurrency} shows how the two models affect the
+throughput.
+
+\subsection{Scalability}\label{sec:arch-scalability}
+kdb+ can scale both vertically and horizontally. To scale vertically, a q
+process uses more memory for bigger in-memory tables and more secondary threads
+for parallel work. To scale horizontally, an on-disk database is partitioned by
+date so a query only reads the partitions of its dates, and a system can also
+run many q processes, for example more than one HDB process, behind a gateway
+that splits the queries among them \cite{kdbarch}. The Community Edition limits
+these options to one instance, at most 16\,GB of memory and at most 4 secondary
+threads (Section~\ref{sec:licensing}), and we didn't test any of them.

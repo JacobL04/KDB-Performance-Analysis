@@ -1,0 +1,88 @@
+\section{Case Study: Live Benchmark Application}\label{sec:case-study}
+% Project category requirement: case study. This application is also the
+% presentation demo.
+
+\subsection{System Architecture}\label{sec:cs-architecture}
+Figure~\ref{fig:system} shows parts of the benchmark application. Web
+page sends each test to Node.js server (it runs queries against kdb+
+and PostgreSQL and sends back the results).
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[
+  box/.style={draw, rounded corners, align=center, text width=3.1cm,
+    minimum height=1.3cm, font=\small},
+  arrow/.style={-{Stealth}, thick},
+  lbl/.style={font=\footnotesize, align=center},
+]
+\node[box] (page) {Web page\\\texttt{index.html}};
+\node[box, right=1.7cm of page] (server) {Benchmark server\\Node.js, Express\\
+  \texttt{server.mjs}};
+\node[box, above right=0.3cm and 1.7cm of server] (kdb) {kdb+ process\\
+  \texttt{serve.q}\\in-memory subsets};
+\node[box, below right=0.3cm and 1.7cm of server] (pg) {PostgreSQL 18\\
+  \texttt{bench\_subset\_N}\\tables};
+\draw[arrow] (page) -- node[lbl, above] {HTTP} (server);
+\draw[arrow] (server.east) -- node[lbl, above left] {node-q} (kdb.west);
+\draw[arrow] (server.east) -- node[lbl, below left] {pg} (pg.west);
+\end{tikzpicture}
+\caption{Components of the live benchmark application.}
+\label{fig:system}
+\end{figure}
+
+\subsection{Implementation}\label{sec:cs-implementation}
+The application has three parts.
+
+\textbf{kdb+ process (\texttt{serve.q}).} This script loads the loader and the
+queries from \texttt{kdb-starter/}, reads the Kaggle CSV file, and sorts the
+table with the benchmark ordering (Section~\ref{sec:volumes}). Then it keeps
+one in-memory table for each data volume, so building the subsets isn't part
+of any timing.
+
+\textbf{Benchmark server (\texttt{server.mjs}).} When it starts, the server
+creates one PostgreSQL table for each data volume (\texttt{bench\_subset\_10000}
+to \texttt{bench\_subset\_619040}) from \texttt{stock\_prices}, with the same
+ordering, and runs \texttt{ANALYZE} on each one. It connects to kdb+ through
+node-q \cite{nodeq} and to PostgreSQL through the pg library, and sends kdb+
+queries as q expressions and PostgreSQL queries as named prepared statements.
+One endpoint, \texttt{/api/run}, runs a single test and returns its
+measurements.
+
+\textbf{Web page (\texttt{index.html}).} The page lets the user pick the
+database (kdb+, PostgreSQL or both), the query, the data volume, the number of
+clients (1, 2, 4, 8 or 16) and the runs per client (1 to 500), and each result
+shows up as new row in a table (Figure~\ref{fig:ui}).
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\linewidth]{figures/benchmark_page.png}
+\caption[The benchmark page.]{The benchmark frontend page after four tests of the two
+databases at 619,040 rows. The values come from a demonstration run, not from
+the final benchmark.}
+\label{fig:ui}
+\end{figure}
+
+\subsection{Measurement Procedure}\label{sec:cs-procedure}
+When the user clicks Run, the page sends one request to \texttt{/api/run} for
+each selected database, and if both databases are selected, it tests them one
+after the other. For each request, the server:
+\begin{enumerate}
+  \item opens one connection for each client;
+  \item runs the query once on each connection as a warm-up, and takes the
+    number of rows returned from the first result;
+  \item starts all clients at the same time, and each client runs the query the
+    requested number of times, one after the other;
+  \item records the time of every query with the Node.js high-resolution timer
+    (\texttt{performance.now()});
+  \item returns the mean, the 50th, 95th and 99th percentiles (nearest-rank
+    method), the maximum, and the throughput, which is the number of timed
+    queries divided by the elapsed wall-clock time;
+  \item closes the connections.
+\end{enumerate}
+
+The script \texttt{bench/run\_benchmarks.py} automates this: it sends every
+combination of database, query, data volume and number of clients to the same
+endpoint, checks the number of rows returned, and saves each response as a row
+of a CSV file. Then \texttt{bench/make\_charts.py} makes the figures and
+Table~\ref{tab:latency-full} in Section~\ref{sec:results} from that file, using
+the median of each value over the repetitions (Appendix~\ref{app:repro}).

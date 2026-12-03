@@ -1,0 +1,80 @@
+\section{Introduction}\label{sec:intro}
+% Rubric rows: "Understanding of Background and Significance" and
+% "Interpretation of Goals, Objectives, and Purpose of Improvement/Extension".
+
+\subsection{Background and Significance}\label{sec:background-significance}
+Financial markets generate large amounts of time-series data that needs to be
+processed and analyzed rapidly. kdb+ is widely used within the financial
+industry \cite{kdb+} because of its ability to efficiently store, process and
+query large volumes of real time and historical trading data. Our results
+show where kdb+ gives a large gain, and where a general-purpose database is
+enough.
+
+\subsection{Goals and Objectives}\label{sec:goals}
+Main objective of this project is to analyze the architecture, the
+features and the performance of kdb+, with PostgreSQL as our comparison
+system. The feedback on our proposal said the main goal is the analysis of the
+database, not the application, so our benchmark application
+(Section~\ref{sec:case-study}) is just a tool for the measurements and not a
+product.
+
+We try to answer the following questions:
+\begin{description}
+  \item[Q1] How does query latency in kdb+ and PostgreSQL change as the data
+    volume grows from 10,000 to 619,040 rows?
+  \item[Q2] How do latency and throughput change as the number of concurrent
+    clients grows?
+  \item[Q3] What bulk ingestion rate does each system reach as the data volume
+    grows?
+\end{description}
+
+\subsection{Scope and Extensions}\label{sec:scope}
+We added two extensions to the proposal. The first is PostgreSQL 18 as a
+baseline, since without one a latency of 1\,ms doesn't mean much: there is
+nothing to tell if its fast or slow. The second is the concurrency tests with
+1 to 16 clients, which show the effect of the kdb+ execution model
+(Section~\ref{sec:arch-concurrency}) that a test with one client can't show.
+
+We also kept the scope small. We didn't test the update frequency with live
+data, because the dataset has no stream of updates, and we only used in-memory
+tables, with no on-disk storage. There are no kdb+ attributes or PostgreSQL
+indexes, so both systems have to scan the data, and we only tested kdb+ in its
+default mode, not in its multithreaded input mode.
+Section~\ref{sec:future-work} lists all of these as future work.
+
+\subsection{Changes Since the Proposal}\label{sec:changes}
+Table~\ref{tab:changes} shows what changed after the proposal was approved.
+
+\begin{table}[htbp]
+\centering
+\caption{Changes between the project proposal and the final project.}
+\label{tab:changes}
+\small
+\begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}p{1.9cm}
+  >{\raggedright\arraybackslash}X >{\raggedright\arraybackslash}X
+  >{\raggedright\arraybackslash}X@{}}
+\toprule
+Aspect & Proposal & Final project & Reason \\
+\midrule
+Focus & Stock market analytics application & Performance analysis of kdb+
+  against PostgreSQL & Instructor feedback: the main objective is analyzing
+  the database system \\
+Data source & Yahoo Finance via the yfinance package & Kaggle S\&P 500 daily
+  prices & A full Yahoo Finance download needs a paid plan. The Kaggle dataset
+  is free, close enough and fixed, so all readers get the same rows \\
+Comparison & None & PostgreSQL 18 & Instructor feedback asked what kdb+ would
+  be compared against \\
+kdb+ code & Python with PyKX & q scripts (\texttt{setup.q},
+  \texttt{queries.q}) & q is the native language of kdb+; using it directly is
+  simpler and removes other variables, such as delays in the Python package \\
+Application & Python and FastAPI server; React front end & Node.js server
+  (Express, node-q and pg); a single HTML page & \todo{Reason for this
+  change (draft)} node-q talks to q directly, so there is no Python layer.
+  The server and the page use one language, and one HTML page needs no build
+  step \\
+Live data & Simulated live trading & Static data only; bulk ingestion is
+  measured & The dataset has no realistic stream of updates, and a live
+  tickerplant pipeline was out of scope \\
+\bottomrule
+\end{tabularx}
+\end{table}

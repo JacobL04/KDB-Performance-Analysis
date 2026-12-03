@@ -1,0 +1,73 @@
+\section{Reproducibility}\label{app:repro}
+All source code is in the project repository,
+\url{https://github.com/JacobL04/KDB-Performance-Analysis}, and
+Table~\ref{tab:repo} lists what's in it.
+
+\begin{table}[htbp]
+\centering
+\caption{Repository layout.}
+\label{tab:repo}
+\small
+\begin{tabularx}{\linewidth}{@{}l >{\raggedright\arraybackslash}X@{}}
+\toprule
+Folder & Contents \\
+\midrule
+\texttt{kdb-starter/} & kdb+ loader (\texttt{setup.q}), benchmark queries
+  (\texttt{queries.q}) and a small sample CSV \\
+\texttt{postgresSQL/} & PostgreSQL table definition (\texttt{schema.sql}) and
+  benchmark queries (\texttt{queries.sql}) \\
+\texttt{frontend/} & kdb+ server script (\texttt{serve.q}), benchmark server
+  (\texttt{server.mjs}) and web page (\texttt{public/index.html}) \\
+\texttt{bench/} & Benchmark runner (\texttt{run\_benchmarks.py}), chart
+  script (\texttt{make\_charts.py}), direct timing scripts
+  (\texttt{direct\_timings.q}, \texttt{direct\_timings\_postgres.py}) and
+  ingestion test (\texttt{ingestion.py}, \texttt{ingestion.q}) \\
+\texttt{results/} & Raw results: \texttt{benchmark.csv} from the runner,
+  \texttt{direct\_kdb.csv} and \texttt{direct\_postgres.csv}
+  (Table~\ref{tab:first-query}) and \texttt{ingestion.csv}
+  (Table~\ref{tab:first-load}); \texttt{direct\_timings/} holds our first
+  measurements \\
+\texttt{Final\_Report/} & This report; \texttt{generated/} holds the figures
+  and table that the chart script makes \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+To reproduce the results, run all the steps in one Linux environment; we used
+Ubuntu 24.04 under WSL 2 (Table~\ref{tab:environment}).
+Listing~\ref{lst:repro} has the commands; run them from the repository root,
+unless a comment says otherwise. Before you start, install KDB-X Community
+Edition \cite{kdbxinstall} and Node.js 24 (we used nvm), and put
+\path{all_stocks_5yr.csv} from Kaggle \cite{kaggle-sp500} in
+\path{kdb-starter/}. Only load the CSV file into PostgreSQL once, because a
+second load adds duplicate rows. Don't run the direct timings or the ingestion
+test at the same time as the full benchmark. \path{bench/README.md} has more
+on each script.
+
+\begin{lstlisting}[language=bash, caption={Commands to reproduce the results
+  (Ubuntu 24.04).}, label={lst:repro}]
+# System packages and PostgreSQL 18
+sudo apt install -y unzip python3-matplotlib python3-psycopg postgresql-common
+sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh
+sudo apt install -y postgresql-18
+sudo -u postgres psql -c "ALTER USER postgres PASSWORD 'postgres';"
+
+# PostgreSQL database
+export PGHOST=localhost PGUSER=postgres PGPASSWORD=postgres PGDATABASE=stock_market_benchmark
+psql -d postgres -c "CREATE DATABASE stock_market_benchmark;"
+psql -f postgresSQL/schema.sql
+psql -c "\copy stock_prices (trade_date, open_price, high_price, low_price, close_price, volume, symbol) FROM 'kdb-starter/all_stocks_5yr.csv' WITH (FORMAT csv, HEADER true)"
+
+# Two terminals, both in frontend/; keep both running
+q serve.q -p 5001
+npm ci && npm start
+
+# Full benchmark, then figures and table
+python3 bench/run_benchmarks.py
+python3 bench/make_charts.py
+
+# Direct timings and ingestion test
+(cd frontend && q ../bench/direct_timings.q)
+python3 bench/direct_timings_postgres.py
+python3 bench/ingestion.py
+\end{lstlisting}

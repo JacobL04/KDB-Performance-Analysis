@@ -1,0 +1,78 @@
+\section{Background}\label{sec:background}
+% Rubric row: "Understanding of Background and Significance".
+
+\subsection{Row-Oriented and Column-Oriented Storage}\label{sec:row-vs-column}
+A row store keeps all the values of one row together, so in our table one
+record has the date, the ticker, the four prices and the volume of one stock on
+one day, and the next record has the next row. A column store keeps each
+column as one continous array instead: all the dates are in one array, all
+the tickers in another, and so on, and row $i$ of the table is the $i$-th value
+of each array.
+
+For analytical queries that read a few columns from many rows, a column store
+is faster for three reasons \cite{abadi2013columnstores,stonebraker2005cstore}:
+\begin{itemize}
+  \item \textbf{Less data to read.} The query only reads the arrays of the
+    columns it uses. Our closingPrices query, for example, uses 3 of the 7
+    columns, so a column store skips the other 4.
+  \item \textbf{Better compression.} The values in one column have the same
+    type and are often similar, for example the same ticker many times, and
+    similar values compress better than the mixed values of a row.
+  \item \textbf{Vectorized execution.} The system applies one operation to a
+    whole array in a tight loop, for example a comparison of each date with
+    one value, which makes good use of the CPU cache and the CPU vector
+    instructions. A row store works on one row at a time, with more work for
+    each value.
+\end{itemize}
+A row store is still better when a query reads or changes all the columns of
+a few rows, which is what most transaction do.
+
+\subsection{kdb+ and the q Language}\label{sec:kdb-intro}
+kdb+ is a column-oriented, in-memory time-series database made by KX, and
+banks, trading firms and other financial companies use it to store and query
+market data such as trades and quotes. KDB-X is the newest version of kdb+. Its
+Community Edition is free, but it has limits on memory, threads, connections
+and CPU cores (Section~\ref{sec:licensing}). In this report, ``kdb+'' means the
+database engine, and the version we used is KDB-X Community Edition 5.0.
+
+The language of kdb+ is q, and in q the database and the programming language
+are the same thing: one q process holds the data, runs the queries and can also
+run the server code. q is a vector language, so most operations work on a whole
+list of values instead of one value at a time, and a q table is just a set of
+column vectors that have the same length (Section~\ref{sec:arch-data-model}).
+
+q-SQL is the part of q that looks like SQL, and our queries only use its
+\texttt{select} statement, which returns a table, for example
+\texttt{select date,close from prices where symbol=\textasciigrave AAPL}. Its
+\texttt{by} phrase groups rows like \texttt{GROUP BY} does in SQL, and our
+dailyVolume query uses it (Listing~\ref{lst:q}).
+
+\subsection{PostgreSQL}\label{sec:postgres-intro}
+PostgreSQL is a general-purpose, open-source relational database that a lot of
+companies use. We picked it as the baseline because it's a common choice when a
+team doesn't pick a specialized database, and because it's free, so we could
+test it on the same machine with the same data.
+
+These parts of the PostgreSQL architecture affect our results:
+\begin{itemize}
+  \item \textbf{Row-oriented heap storage.} PostgreSQL stores each table as
+    an array of pages, usually 8\,kB each, and each page holds full rows
+    \cite{pgpagelayout}, so a scan reads all the columns of each row.
+  \item \textbf{Processes.} The server starts a new process for each client
+    connection \cite{pgarch}, so different connections run on different CPU
+    cores. One query can also use parallel worker processes that each scan
+    part of the table \cite{pgparallel}.
+  \item \textbf{Shared buffer cache.} PostgreSQL keeps recently used pages in
+    a shared memory cache (128\,MB by default), and the operating system also
+    caches the table files, so after the warm-up our tables (at most 50\,MB)
+    were in memory.
+  \item \textbf{Indexes and planner.} An index, usually a B-tree, can replace
+    a full scan, but our tables have no indexes (Section~\ref{sec:fairness}).
+    The planner picks the plan with the lowest estimated cost, and for a
+    prepared statement it can use one generic plan for all parameter values
+    (Section~\ref{sec:threats}).
+  \item \textbf{Write-ahead log.} Before PostgreSQL changes a table, it
+    writes the change to a log on disk, so a crash doesn't lose committed
+    data \cite{pgwal}. This extra write also has an effect on the ingestion
+    rate.
+\end{itemize}

@@ -1,0 +1,74 @@
+\section{Challenges Faced}\label{sec:challenges}
+% Rubric row: "Challenges Faced". For each challenge: what happened, how it
+% affected the project, and how it was resolved.
+
+\subsection{Access to Market Data}\label{sec:ch-data}
+The proposal planned to download the market data from Yahoo Finance with the
+yfinance package. Since a download of all the data needs a paid plan, we used
+the free Kaggle S\&P 500 dataset instead (Table~\ref{tab:changes}). This
+dataset only has 1 row for each stock for each day and no live feed, so we
+couldn't test the update frequency or a tickerplant, and we measured bulk
+ingestion instead.
+
+\subsection{Running kdb+ on Windows}\label{sec:ch-windows}
+Our computers use Windows, but KDB-X doesn't run natively on Windows, so we ran
+it in Ubuntu under WSL. The install uses a script from KX and a license key
+that KX gives to each registered user. At first, the benchmark server and
+PostgreSQL ran on Windows and only kdb+ ran in WSL, so only the kdb+ queries
+crossed the network bridge between Windows and WSL, which added time to each
+kdb+ query but not to the PostgreSQL ones. For a fair comparison, we moved all
+processes to the same Ubuntu instance (both databases receive queries through
+the same local path).
+
+\subsection{Making the Two Systems Comparable}\label{sec:ch-comparable}
+The two systems have to use the same rows and give the same answers, and the
+subsets were the hardest part. A subset keeps the first $N$ rows after a sort
+by date and ticker, and since the last date in a subset is usually not
+complete, the ticker order decides which rows end up in it. q sorts symbols in
+byte order, but PostgreSQL sorts text with the collation of the database, and
+this collation depends on the operating system. We added \texttt{COLLATE "C"}
+(byte order) to each PostgreSQL sort, so both systems use the same order on any
+machine, and Section~\ref{sec:fairness} lists the checks we did after this
+change.
+
+% \subsection{Interpreting the First Timing Results}\label{sec:ch-timing}
+% The q command \texttt{\textbackslash t:1000} gives the total time of 1,000
+% runs, not the time of one run \cite{kdbsyscmds}. Our first spreadsheet
+% recorded these values as the time of an average run. If we read them in this
+% way, kdb+ was slower than PostgreSQL for every query and data volume, which
+% did not agree with the literature (Section~\ref{sec:expected}). We compared the
+% values with the example in the KX documentation and concluded that they were
+% totals, so the time of one run is the value divided by 1,000. The final
+% method removes this doubt: the script
+% \path{bench/direct_timings.q} runs \texttt{\textbackslash t:10000}, divides the
+% total by 10,000, and writes both numbers to the results file. We also learned
+% to record the unit and the method of each measurement with its value.
+
+\subsection{Understanding the Concurrency Results}\label{sec:ch-concurrency}
+By default, q answers one client at a time, so we expected the kdb+ throughput
+to stop growing with more clients, and it did
+(Section~\ref{sec:results-concurrency}). But for dailyVolume at 10,000 rows,
+the PostgreSQL throughput also stopped after 2 clients, at about 340
+queries/s, while for stockPrices it kept growing up to 8 clients, which didn't
+match the execution model of PostgreSQL. To find the cause, we measured the CPU
+use of each process during the tests with 16 clients: the Node.js benchmark
+server used a full CPU thread, but the databases didn't
+(\path{results/harness_cpu_check.md}). So the benchmark server, and not the
+databases, limited the dailyVolume throughput, and we report this as a limit
+of our method (Section~\ref{sec:threats}). A load generator with more than one
+process and the multithreaded input mode of kdb+ are both future work
+(Section~\ref{sec:future-work}).
+
+\subsection{Learning q}\label{sec:ch-q}
+q was hard to learn for three reasons. First, its syntax is very short: one
+character can be a whole operation, and expressions are evaluated from right
+to left. Second, it's a vector language, so a loop in another language is
+usually one operation on a whole list in q. Third, there are less examples and
+answers online for q than for SQL.
+
+\todo{How we learned q (draft)} We mostly learned q from the KX documentation
+and its examples, and by trying each expression in the q console before we put
+it in a script. We compared each q-SQL query with its SQL version and checked
+that both returned the same rows (Table~\ref{tab:queries}). We also split the q
+work, so each of us only had to learn the parts we used: Eli wrote the loader
+and the queries, and Alan wrote the kdb+ server script.

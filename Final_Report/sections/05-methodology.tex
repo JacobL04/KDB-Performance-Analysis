@@ -1,0 +1,277 @@
+\section{Methodology}\label{sec:methodology}
+% Instructor feedback: be specific about data volumes, update frequencies,
+% metrics (ingestion rate, query latency) and the comparison system.
+
+\subsection{Dataset and Data Volumes}\label{sec:dataset}\label{sec:volumes}
+The experiments use the S\&P 500 daily stock price dataset that Cam Nugent
+published on Kaggle \cite{kaggle-sp500} (file \texttt{all\_stocks\_5yr.csv}),
+where each row has the prices and the trading volume of one stock on one
+trading day. Both databases store the CSV's \texttt{Name} column as
+\texttt{symbol}, and Table~\ref{tab:dataset} sums up the dataset and the five
+data volumes.
+
+\begin{table}[htbp]
+\centering
+\caption{The benchmark dataset and data volumes.}
+\label{tab:dataset}
+\begin{tabular}{@{}ll@{}}
+\toprule
+Property & Value \\
+\midrule
+Rows & 619,040 \\
+Stocks (tickers) & 505 \\
+Date range & 8 February 2013 to 7 February 2018 \\
+Columns & date, open, high, low, close, volume, Name \\
+File size & 29.6 MB (29,580,549 bytes) \\
+Data volumes (rows) & 10,000; 50,000; 100,000; 250,000; 619,040 (all) \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+To build a subset of $N$ rows, we sort the full dataset by date, newest first,
+then by ticker in ascending byte order, and keep the first $N$ rows. Both
+systems build every subset before any timing starts.
+
+Every query in Section~\ref{sec:queries} only reads the most recent eight
+trading days, and every subset has those days, so each query returns the same
+result at every size and only the amount of data the database has to search
+grows. The difference in latency between sizes is then the cost of that
+search.
+
+\subsection{Benchmark Queries}\label{sec:queries}
+Three queries cover common access patterns on market data
+(Table~\ref{tab:queries}), with both ends of each date range included.
+Listings~\ref{lst:q} and~\ref{lst:sql} show the kdb+ and PostgreSQL versions.
+
+\begin{table}[htbp]
+\centering
+\caption{Benchmark queries. Every query returns the same number of rows at
+every data volume.}
+\label{tab:queries}
+\small
+\begin{tabularx}{\linewidth}{@{}l >{\raggedright\arraybackslash}X
+  >{\raggedright\arraybackslash}p{3.3cm} r@{}}
+\toprule
+Query & Description & Parameters & Rows \\
+\midrule
+stockPrices & Closing prices of one stock over a date range & AAPL,
+  29 Jan -- 7 Feb 2018 & 8 \\
+dailyVolume & Total volume per stock per day over a date range & 29 Jan --
+  7 Feb 2018 & 4,040 \\
+closingPrices & Closing price of every stock on one day & 7 Feb 2018 & 505 \\
+\bottomrule
+\end{tabularx}
+\end{table}
+We picked these three queries because each one shows a different access
+pattern that's common in market data analysis:
+\begin{itemize}
+  \item \textbf{stockPrices} reads one time series over a time range. It
+    filters on two columns and returns few rows, like a chart of one stock.
+  \item \textbf{dailyVolume} calculates an aggregate over a time range,
+    grouping the rows by date and ticker and returning many rows (4,040),
+    like a daily report.
+  \item \textbf{closingPrices} reads all the stocks on one day. It filters on
+    one column and sorts the result by ticker, like a market summary at the
+    end of a day.
+\end{itemize}
+
+\begin{lstlisting}[language=q, caption={kdb+ benchmark queries
+  (\texttt{kdb-starter/queries.q}).}, label={lst:q}]
+stockPrices:{[prices;ticker;dates]
+  `date xasc select date,close from prices
+    where symbol=ticker,date within dates
+  };
+
+dailyVolume:{[prices;dates]
+  select totalVolume:sum volume by date,symbol from prices
+    where date within dates
+  };
+
+closingPrices:{[prices;day]
+  `symbol xasc select symbol,close from prices where date=day
+  };
+\end{lstlisting}
+
+\begin{lstlisting}[language=SQL, caption={PostgreSQL benchmark queries
+  (\texttt{postgresSQL/queries.sql}).}, label={lst:sql}]
+PREPARE stock_prices_range(TEXT, DATE, DATE) AS
+SELECT trade_date AS date, close_price AS close
+FROM stock_prices
+WHERE symbol = $1 AND trade_date BETWEEN $2 AND $3
+ORDER BY trade_date ASC;
+
+PREPARE daily_volume(DATE, DATE) AS
+SELECT trade_date AS date, symbol, SUM(volume) AS "totalVolume"
+FROM stock_prices
+WHERE trade_date BETWEEN $1 AND $2
+GROUP BY trade_date, symbol
+ORDER BY trade_date ASC, symbol COLLATE "C" ASC;
+
+PREPARE closing_prices(DATE) AS
+SELECT symbol, close_price AS close
+FROM stock_prices
+WHERE trade_date = $1
+ORDER BY symbol COLLATE "C" ASC;
+\end{lstlisting}
+
+\subsection{Metrics}\label{sec:metrics}
+Table~\ref{tab:metrics} defines the metrics. The benchmark server measures
+latency from sending a query until the full result has been recieved and
+decoded, so in the main benchmark it includes the network transfer as well as
+the query itself.
+
+\begin{table}[htbp]
+\centering
+\caption{Performance metrics.}
+\label{tab:metrics}
+\small
+\begin{tabularx}{\linewidth}{@{}l >{\raggedright\arraybackslash}X l@{}}
+\toprule
+Metric & Definition & Unit \\
+\midrule
+Mean latency & Average time to complete one query & ms \\
+p50, p95, p99 & 50th, 95th and 99th percentile of the per-query latencies
+  & ms \\
+Max latency & Slowest single query in the run & ms \\
+Throughput & Queries completed divided by the wall-clock time of the run
+  & queries/s \\
+Ingestion rate & Rows loaded from a CSV file into an empty table, divided by
+  the load time & rows/s \\
+Rows returned & Size of the result, checked against Table~\ref{tab:queries}
+  to confirm both systems return the same answer & rows \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{Expected Behaviour}\label{sec:expected}
+% Rubric row: "Experimental Reproduction". The results section tells which of
+% these predictions the measurements reproduce.
+The literature and the documentation give four predictions for our tests, and
+Section~\ref{sec:results} checks which ones the results confirm.
+\begin{enumerate}
+  \item[(P1)] kdb+ is faster than PostgreSQL for each query, because it only
+    reads the columns that the query uses and processes them as vectors
+    \cite{abadi2013columnstores}.
+  \item[(P2)] Without attributes or indexes, the latency of both systems grows
+    about linearly with the number of rows, since each system has to scan all
+    the rows.
+  \item[(P3)] With more clients, the kdb+ throughput stays about the same,
+    because one main thread answers the queries
+    (Section~\ref{sec:arch-concurrency}), while the PostgreSQL throughput grows
+    until all CPU cores are busy, since each connection has its own process.
+  \item[(P4)] kdb+ has a higher ingestion rate, since it keeps the table in
+    memory while PostgreSQL also writes each row to disk and to its
+    write-ahead log (Section~\ref{sec:postgres-intro}).
+\end{enumerate}
+
+\subsection{Direct Timing Measurements}\label{sec:method-direct}
+We also timed the three queries directly in each system, without the
+benchmark server. In kdb+, the q command \texttt{\textbackslash t:10000} runs a
+query 10,000 times and gives the total time in milliseconds
+\cite{kdbsyscmds}; we did this 3 times for each query and data volume, and the
+time of one run is the median total divided by 10,000. In PostgreSQL, we ran
+each query once as a warm-up and then 10 times with \texttt{EXPLAIN ANALYZE},
+and took the mean of the 10 \texttt{Execution Time} values. Like in the
+benchmark server, the PostgreSQL queries ran as prepared statements.
+
+These times only include running the query inside the database, not sending
+the result to a client like the benchmark server times do, and
+\texttt{EXPLAIN ANALYZE} also adds some timing overhead of its own to each
+query \cite{pgexplain}. Vincent picked this method and made the first
+measurements with \texttt{\textbackslash t:1000}. For the final run we used
+10,000 runs instead, because \texttt{\textbackslash t} only gives whole
+milliseconds; with 10,000 runs, the smallest total was 49\,ms, so the rounding
+error is at most about 2\%.
+
+\subsection{Ingestion}\label{sec:method-ingestion}
+The script \path{bench/ingestion.py} measures the bulk ingestion rate: each
+system loads a CSV file of $N$ rows into an empty table, for each data volume
+in Table~\ref{tab:dataset}. The CSV files hold the same subsets as the query
+tests and are on the Linux file system, because the Windows file system
+(\path{/mnt/c}) is slow from WSL.
+\begin{itemize}
+  \item \textbf{kdb+.} A separate q process
+    (\path{bench/ingestion.q}) loads each file with the loader in
+    \texttt{setup.q}, which reads the text and converts each column to its
+    type. The q clock (\texttt{.z.p}) times each load, since
+    \texttt{\textbackslash t} only gives whole milliseconds, and before each
+    load q frees the memory of the last table, which isn't timed.
+  \item \textbf{PostgreSQL.} The script sends the file with
+    \texttt{COPY ... FROM STDIN} through psycopg, which is what the psql
+    command \texttt{\textbackslash copy} does, and the time includes the
+    commit. Before each load, \texttt{TRUNCATE} empties the table and
+    \texttt{CHECKPOINT} writes the changed pages to disk; these steps aren't
+    timed.
+\end{itemize}
+Each load runs 5 times, and the ingestion rate is the number of rows divided
+by the median time. Note that the two systems do different work: kdb+ only
+loads the data into memory and writes no log, but PostgreSQL writes the table
+and its write-ahead log to disk.
+
+We didn't test the update frequency, because the dataset has no stream of
+updates (Section~\ref{sec:scope}).
+
+\subsection{Concurrency}\label{sec:method-concurrency}
+Each test runs with 1, 2, 4, 8 or 16 clients, and all clients run at the same
+time (Section~\ref{sec:cs-procedure}). With one client the test measures plain
+latency, and with more it shows how latency and throughput change when the
+clients compete.
+
+In the final run, each client ran the query 100 times in each test, and we ran
+each test 3 times, switching the order of the 2 systems at each repitition.
+That's 450 tests in total: 2 systems, 3 queries, 5 data volumes, 5 numbers of
+clients and 3 repetitions. kdb+ ran in its default mode (\texttt{-p 5001}),
+which answers one message at a time (Section~\ref{sec:arch-concurrency}).
+
+\subsection{Experimental Environment}\label{sec:environment}
+Table~\ref{tab:environment} lists the hardware and software for the final
+runs.
+
+\begin{table}[htbp]
+\centering
+\caption{Experimental environment.}
+\label{tab:environment}
+\small
+\begin{tabularx}{\linewidth}{@{}l >{\raggedright\arraybackslash}X@{}}
+\toprule
+Component & Details \\
+\midrule
+CPU & AMD Ryzen 7 9700X, 8 cores, 16 threads \\
+Memory & 30 GB available to WSL 2 (\texttt{free -g}); Windows reports
+  61.7 GB \\
+Operating system & Ubuntu 24.04.4 LTS under WSL 2 (version 2.7.10, Linux
+  kernel 6.18.33), on Windows 11 \\
+kdb+ & KDB-X Community Edition 5.0 (2026.10.23) \\
+PostgreSQL & PostgreSQL 18.7, default settings \\
+Benchmark server & Node.js 24.23.0, Express 4.21.2, node-q 2.7.0, pg 8.23.1 \\
+Benchmark scripts & Python 3.12.3, matplotlib 3.6.3, psycopg 3.1.17 \\
+\bottomrule
+\end{tabularx}
+\end{table}
+All processes (kdb+, PostgreSQL, the benchmark server and the benchmark
+scripts) ran in the same Ubuntu instance on one machine, and the final run was
+on 3 December 2026.
+
+\subsection{Ensuring a Fair Comparison}\label{sec:fairness}
+We did these things to keep the two systems comparable:
+\begin{itemize}
+  \item Both systems load the same CSV file and build identical subsets with
+    the same ordering rule, and we checked that for each data volume the
+    number of rows, the oldest date and the total volume are the same in both
+    systems.
+  \item PostgreSQL sorts tickers with \texttt{COLLATE "C"} (byte order), which
+    matches the order q uses, so both systems return rows in the same order.
+  \item Each PostgreSQL subset is a separate table, analyzed with
+    \texttt{ANALYZE} after it's created, and the queries run as prepared
+    statements.
+  \item Each connection runs the query once before timing starts.
+  \item When both systems are tested, they run one after the other and never
+    at the same time, so they don't compete for the CPU.
+  \item Neither system uses indexes or attributes, so both have to scan the
+    data. We checked this before the final run: in q,
+    \texttt{meta subsets 619040} shows no attributes, and in psql,
+    \texttt{\textbackslash d bench\_subset\_619040} shows no indexes.
+  \item Both systems run with their default settings in the same Ubuntu
+    instance, and the benchmark server connects to both through
+    \texttt{localhost}.
+\end{itemize}

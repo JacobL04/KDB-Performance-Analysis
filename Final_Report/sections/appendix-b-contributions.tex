@@ -1,0 +1,37 @@
+\clearpage
+\section{Team Contributions}\label{app:contributions}
+
+\begin{table}[htbp]
+\centering
+\caption{Team member roles and contributions.}
+\label{tab:contributions}
+\small
+\begin{tabularx}{\linewidth}{@{}l >{\raggedright\arraybackslash}p{2.8cm}
+  >{\raggedright\arraybackslash}X@{}}
+\toprule
+Member & Role & Contributions \\
+\midrule
+Eli Waisbrod & kdb+ & kdb+ setup: CSV loaders (\texttt{setup.q}),
+  benchmark queries, data volumes and subset order (\texttt{queries.q}), and
+  setup guide; selection of the Kaggle dataset and of q scripts instead of
+  PyKX; presentation of kdb+ and its architecture \\
+Gabriel Azhari & PostgreSQL & PostgreSQL setup: table definition
+  (\texttt{schema.sql}), prepared benchmark queries with byte-order sorting
+  (\texttt{queries.sql}), and setup and import guide; presentation of
+  PostgreSQL and the fair comparison \\
+Vincent Tsay & Testing and charts & Direct timing method
+  (\texttt{\textbackslash t:1000} in q and \texttt{EXPLAIN ANALYZE} in
+  PostgreSQL); first query time and load time measurements
+  (\path{results/direct_timings/}); presentation of the results \\
+Alan Su & Front end & Live benchmark application: kdb+ server script
+  (\texttt{serve.q}), benchmark server with latency, throughput and
+  concurrency measurement (\texttt{server.mjs}), and web page
+  (\texttt{index.html}); live demonstration \\
+Jacob Lee & Report and presentation setup; tidy up & Report and repository;
+  benchmark, chart, direct timing and ingestion scripts (\path{bench/}); final
+  runs in one WSL instance and the CPU check of the benchmark server; Linux
+  setup guide (Appendix~\ref{app:repro}); presentation introduction and
+  conclusion \\
+\bottomrule
+\end{tabularx}
+\end{table}
