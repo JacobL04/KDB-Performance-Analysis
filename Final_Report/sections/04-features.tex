@@ -1,0 +1,90 @@
+\section{Functionalities and Features}\label{sec:features}
+% Project category requirement: data storage methods, query optimization
+% techniques and security measures.
+
+\subsection{Data Storage Methods}\label{sec:feat-storage}
+kdb+ has four ways to store a table \cite{kdbdatabase}:
+\begin{itemize}
+  \item \textbf{In-memory table:} the fastest one, but the data is lost when
+    the process stops.
+  \item \textbf{Serialized (flat) table:} one file on disk, which q reads
+    fully into memory; good for small tables.
+  \item \textbf{Splayed table:} one file for each column, so q only reads the
+    columns that a query uses; good for medium tables.
+  \item \textbf{Partitioned table:} one directory for each date, each with a
+    splayed table, so a query only reads its dates; good for large tables
+    that grow every day, like an HDB.
+\end{itemize}
+We only used in-memory tables.
+
+\subsection{Query Language and Optimization}\label{sec:feat-optimization}
+A q-SQL query is a set of vector operations. For example, the \texttt{where}
+phrase \texttt{date within dates} compares the whole date vector with the two
+dates in one operation and gives a list of the matching rows. A \texttt{where}
+phrase can also have more than one condition, which q applies from left to
+right, so each condition only tests the rows that the one before it kept
+\cite{kdbqsql}. Our stockPrices query first finds the AAPL rows and then tests
+the dates of only those rows. Since kdb+ has no cost-based planner to change
+this order, the order of the conditions is a manual optimization.
+
+Attributes are the main optimization tool in kdb+ \cite{kdbattr}. An attribute
+is a property of a vector that tells q how its values are arranged:
+\begin{itemize}
+  \item \textbf{Sorted} (\qsym{s\#}): the values are in ascending order, so q
+    can use a binary search and not a full scan.
+  \item \textbf{Unique} (\qsym{u\#}): each value occurs once, and a hash table
+    finds one value fast, for example a key.
+  \item \textbf{Parted} (\qsym{p\#}): equal values are next to each other, so
+    q finds all the rows of one value fast. An HDB usually has this attribute
+    on the ticker column.
+  \item \textbf{Grouped} (\qsym{g\#}): a hash table from each value to its
+    rows, and the closest thing to a database index.
+\end{itemize}
+
+PostgreSQL does this differently: an index, for example a B-tree, is a
+seperate structure, and the planner decides for each query if an index scan is
+cheaper than a full scan. So in kdb+ the programmer makes these decisions,
+while in PostgreSQL the planner does. Our benchmark used neither attributes nor
+indexes (Section~\ref{sec:fairness}).
+
+q also has built-in functions for financial time-series data. The as-of join
+(\texttt{aj}) finds, for each trade, the most recent quote at or before its
+time, and the window join (\texttt{wj}) calculates values over a time window
+around each row \cite{kdbjoins}. \texttt{xbar} groups times into buckets, and
+\texttt{mavg} gives a moving average. We didn't test these functions, because
+our three queries also had to run in standard SQL.
+
+\subsection{Security Measures}\label{sec:feat-security}
+kdb+ has these security measures:
+\begin{itemize}
+  \item \textbf{Password file:} \texttt{-U} sets a file of user names and
+    passwords, and q refuses other connections \cite{kdbcmdline}. \texttt{-u}
+    also blocks system commands and files outside the current directory.
+  \item \textbf{Custom access control:} the handler \texttt{.z.pw} checks each
+    new user, and \texttt{.z.pg} and \texttt{.z.ps} get each message before q
+    runs it, so they can refuse it \cite{kdbipc}.
+  \item \textbf{Encryption:} \texttt{-E 1} or \texttt{-E 2} allows or requires
+    TLS for connections \cite{kdbssl}.
+  \item \textbf{Local connections only:} \texttt{-p localhost:5001} makes q
+    listen only on the local machine.
+\end{itemize}
+
+Our kdb+ process used none of these, and the benchmark server connected to
+PostgreSQL with a password from environment variables. We skipped the kdb+
+measures because everything ran on one machine, the data is public, and we
+wanted to measure kdb+ in its default setup, but a production system would need
+at least a password file, local connections only and TLS.
+
+\subsection{Licensing: KDB-X Community Edition}\label{sec:licensing}
+We used KDB-X Community Edition 5.0, and the usage restrictions published by
+KX \cite{kdbx} allow free personal and commercial use with these limits:
+\begin{itemize}
+  \item at most 16\,GB of RAM used by q;
+  \item a single physical or virtual instance;
+  \item at most 4 secondary threads per q process;
+  \item at most 16 connections per q process;
+  \item at most 24 CPU cores across all instances.
+\end{itemize}
+The connection limit had the biggest effect on our experiments, since each
+client in a concurrency test opens its own connection to q
+(Section~\ref{sec:method-concurrency}). The max connections was 16 so we couldn't test more clients. Size wasn't an issue as the dataset is only 29.6\,MB, we also didn't use secondary threads, and our machine has 8 cores. To our knowledge usage restrictions page has no clause about the publication of benchmark results.

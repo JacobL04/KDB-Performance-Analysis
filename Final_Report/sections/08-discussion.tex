@@ -1,0 +1,81 @@
+\section{Discussion}\label{sec:discussion}
+
+\subsection{Interpretation of Results}\label{sec:interpretation}
+The architecture of the two systems explains most of the results.
+
+\textbf{Scans (Q1).} Both systems had to scan the data, because there were no
+indexes or attributes, but kdb+ scanned faster for three reasons. First, it
+only read the columns that each query uses, while PostgreSQL read full rows
+from its pages (Section~\ref{sec:postgres-intro}). Second, kdb+ compared a
+whole column with one value in a vector operation, and it compared the tickers
+as symbol references, not as text (Section~\ref{sec:arch-data-model}). Third,
+the conditions of stockPrices run in order, so kdb+ only tested the dates of
+the AAPL rows (Section~\ref{sec:feat-optimization}). The PostgreSQL tables were
+also in memory, so the difference doesn't come from the disk.
+
+\textbf{Concurrency (Q2).} The throughput follows the execution model of each
+system. kdb+ answers one message at a time, so its throughput stopped growing
+once its main thread was busy all the time. Even so, one kdb+ thread finished
+20 to 30 times more stockPrices and closingPrices queries per second than
+PostgreSQL with 16 processes. PostgreSQL used more CPU cores as clients were
+added, because each connection has its own process, but its throughput grew
+less than the number of clients, since each query was already using parallel
+workers with 1 client.
+
+\textbf{Ingestion (Q3).} kdb+ loaded data faster because it does less work: it
+parses the CSV file into column vectors in memory and writes nothing to disk,
+while PostgreSQL builds rows on its pages, writes each change to its
+write-ahead log and waits for the log at the commit. In return, PostgreSQL
+keeps the data after a crash and our kdb+ process doesn't. A full kdb+ system
+keeps the data with the tickerplant log and the HDB
+(Section~\ref{sec:arch-dataflow}), but we didn't test those parts.
+
+\subsection{When to Choose kdb+}\label{sec:when-kdb}
+kdb+ is a good choice when queries scan many rows of time-series data that is
+in memory, and when latency matters. In our tests, each query took less than
+0.3\,ms inside kdb+, and the kdb+ advantage grew with the data.
+
+A general-purpose database is enough when the tables are small, when the
+queries can use indexes, or when the application needs transactions and
+durable storage. At 10,000 rows, for example, PostgreSQL answered stockPrices
+and closingPrices in about 0.5\,ms end to end. Licensing and skills matter too:
+the Community Edition has the limits in Section~\ref{sec:licensing}, and q is a
+hard language to learn (Section~\ref{sec:ch-q}).
+
+\subsection{Threats to Validity}\label{sec:threats}
+These points can limit how far our results apply.
+\begin{itemize}
+  \item \textbf{Virtual machine.} All processes ran in one Ubuntu instance
+    under WSL 2, which is a virtual machine, so results on a native Linux
+    machine could be diffrent.
+  \item \textbf{Timing methods.} The benchmark server times include sending
+    and decoding each result, and since this fixed cost is most of the kdb+
+    latency (Section~\ref{sec:results-latency}), our end-to-end results show a
+    smaller gap than the databases themselves. The direct timings use
+    \texttt{\textbackslash t:10000} in kdb+ and \texttt{EXPLAIN ANALYZE} in
+    PostgreSQL, which measure slightly different work, and
+    \texttt{EXPLAIN ANALYZE} adds its own overhead
+    (Section~\ref{sec:method-direct}).
+  \item \textbf{One load generator.} One Node.js process, which runs
+    JavaScript on one thread, sends the queries of all clients, and for
+    dailyVolume this process limited the throughput of both systems
+    (Section~\ref{sec:results-concurrency}). Its limit is lower for
+    PostgreSQL, because the pg library gets each result as text and makes a
+    JavaScript date object for each row, while node-q gets a binary format.
+  \item \textbf{Generic plans in PostgreSQL.} After 5 runs of a prepared
+    statement, PostgreSQL can switch to one generic plan for all parameter
+    values \cite{pgprepare}. In our direct timings, 6 of the 10 runs used a
+    generic plan, and for dailyVolume at 10,000 to 250,000 rows the plan
+    shape changed (\path{results/direct_postgres.csv}). Most runs of the
+    benchmark server also used the generic plan.
+  \item \textbf{Different ingestion work.} kdb+ only loaded into memory, but
+    PostgreSQL got the file through a local connection and also wrote the data
+    and its log to disk.
+  \item \textbf{Default settings and scale.} Both systems used their default
+    settings, for example \texttt{shared\_buffers} of 128\,MB and
+    \texttt{work\_mem} of 4\,MB in PostgreSQL. With these settings, one
+    PostgreSQL query can use up to 2 parallel workers and all queries together
+    at most 8, and the plans used a parallel scan at 250,000 and 619,040 rows,
+    while kdb+ used one thread. The full dataset is also only 29.6\,MB, so the
+    results don't show what happens when the data doesn't fit in memory.
+\end{itemize}

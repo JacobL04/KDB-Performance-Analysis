@@ -224,3 +224,27 @@ __marimo__/
 
 # Node
 node_modules/
+
+# Benchmark dataset: download it from Kaggle (see kdb-starter/README.md)
+all_stocks_5yr.csv
+individual_stocks_5yr/
+sandp500.zip
+
+# LaTeX build files (the report PDF itself is kept)
+Final_Report/*.aux
+Final_Report/*.bbl
+Final_Report/*.blg
+Final_Report/*.fdb_latexmk
+Final_Report/*.fls
+Final_Report/*.lof
+Final_Report/*.lot
+Final_Report/*.out
+Final_Report/*.synctex.gz
+Final_Report/*.toc
+
+# Overleaf template files that the report does not use
+Final_Report/book.jpg
+Final_Report/USYD_Assignment.pdf
+
+# Local backups of the report, not for the team repository
+Final_Report/backup-*/

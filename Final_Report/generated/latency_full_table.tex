@@ -1,0 +1,13 @@
+% Made by bench/make_charts.py from benchmark.csv. Do not edit by hand.
+\begin{tabular}{@{}llrrr@{}}
+\toprule
+Query & System & p50 (ms) & p95 (ms) & Throughput (queries/s) \\
+\midrule
+stockPrices   & kdb+       & 0.219 & 0.354 & 4,242 \\
+              & PostgreSQL & 11.28 & 12.34 & 89 \\
+dailyVolume   & kdb+       & 1.02 & 1.58 & 900 \\
+              & PostgreSQL & 11.15 & 13.04 & 88 \\
+closingPrices & kdb+       & 0.287 & 0.436 & 3,447 \\
+              & PostgreSQL & 10.01 & 10.69 & 99 \\
+\bottomrule
+\end{tabular}

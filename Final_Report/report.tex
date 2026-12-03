@@ -1,0 +1,100 @@
+\documentclass[12pt]{article}
+\usepackage[a4paper, left=3.17cm, right=3.17cm, top=2.54cm, bottom=2.54cm]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage{textcomp}
+\usepackage{mathptmx}
+\usepackage{amsmath}
+\usepackage{amsfonts}
+\usepackage{cite}
+\usepackage{graphicx}
+\usepackage{xcolor}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{tabularx}
+\usepackage{caption}
+\usepackage{listings}
+\usepackage{tikz}
+\usetikzlibrary{positioning, arrows.meta}
+\usepackage{xurl}  % lets long URLs break across lines
+\usepackage[colorlinks, linkcolor=black, anchorcolor=black, citecolor=black]{hyperref}
+\setlength{\parskip}{0.5em}
+\setlength{\emergencystretch}{2em}  % avoids text running into the margin
+% Let large tables and figures sit near their text, so they do not all move to
+% the end of the document.
+\renewcommand{\topfraction}{0.85}
+\renewcommand{\textfraction}{0.1}
+\renewcommand{\floatpagefraction}{0.75}
+
+% ---------------------------------------------------------------------------
+% Draft helpers. Before submitting, search the project for \todo and
+% \figplaceholder: every one must be replaced.
+% ---------------------------------------------------------------------------
+\newcommand{\todo}[1]{\textcolor{red}{\textbf{TODO:} #1}}
+\newcommand{\figplaceholder}[1]{%
+  \fbox{\parbox[c][4.5cm][c]{0.85\linewidth}{\centering
+    \textcolor{red}{\textbf{Figure placeholder:} #1}}}}
+
+% A result chart made by bench/make_charts.py. Shows generated/<name>.pdf when
+% it exists, otherwise the placeholder text.
+\newcommand{\resultfig}[2]{%
+  \IfFileExists{generated/#1.pdf}%
+    {\includegraphics[width=\linewidth]{generated/#1.pdf}}%
+    {\figplaceholder{#2}}}
+
+% A q symbol or attribute, e.g. \qsym{s\#} prints `s#
+\newcommand{\qsym}[1]{\texttt{\textasciigrave #1}}
+
+% ---------------------------------------------------------------------------
+% Code listings
+% ---------------------------------------------------------------------------
+\lstdefinelanguage{q}{
+  morekeywords={select, exec, update, delete, from, where, by, within,
+                sum, count, each, xasc, xdesc},
+  sensitive=true,
+  morestring=[b]",
+}
+\lstset{
+  basicstyle=\ttfamily\footnotesize,
+  columns=fullflexible,
+  keepspaces=true,
+  keywordstyle=\bfseries,
+  upquote=true,
+  frame=single,
+  breaklines=true,
+  showstringspaces=false,
+  captionpos=b,
+}
+
+\title{KDB+ Performance Analysis}
+\author{Eli Waisbrod - 251338905\\Alan Su - 251367644\\Jacob Lee - 251362845\\Vincent Tsay - 251302410\\Gabriel Azhari - 251180076}
+
+\begin{document}
+\input{title/title.tex}
+
+% Front matter: roman page numbers
+\pagenumbering{roman}
+\input{sections/00-abstract}
+\tableofcontents
+\newpage
+
+% Body: arabic page numbers
+\pagenumbering{arabic}
+\input{sections/01-introduction}
+\input{sections/02-background}
+\input{sections/03-architecture}
+\input{sections/04-features}
+\input{sections/05-methodology}
+\input{sections/06-case-study}
+\input{sections/07-results}
+\input{sections/08-discussion}
+\input{sections/09-challenges}
+\input{sections/10-conclusion}
+
+\bibliographystyle{plain}
+\bibliography{references}
+
+\appendix
+\input{sections/appendix-a-reproducibility}
+\input{sections/appendix-b-contributions}
+
+\end{document}
