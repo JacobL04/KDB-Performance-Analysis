@@ -23,24 +23,20 @@ Operations over a whole column, like a sum or a moving average, are then just
 loops over one vector in memory.
 
 \subsection{Data Model}\label{sec:arch-data-model}
-A kdb+ table is a dictionary that maps each column name to a column vector,
-and all the vectors have the same length. Our loader in \texttt{setup.q} reads
-the Kaggle file into a table with a date column, four float columns, a long
-integer column for the volume and a symbol column for the ticker.
+A kdb+ table is a dictionary mapping each column name to an equal length vector.
+Our loader in \texttt{setup.q} reads the Kaggle CSV into a table with a date column,
+four float columns, a long integer volume column and a symbol column for the ticker.
 
-A keyed table is a dictionary that maps a table of key columns to a table of
-value columns. A \texttt{select} with a \texttt{by} phrase returns a keyed
-table, so our dailyVolume query returns a table with the date and the ticker as
-its keys, and the benchmark server removes these keys with \texttt{0!} before
-it sends the result to the client.
+A keyed table maps a table of key columns to a table of value columns. A \texttt{select}
+with a \texttt{by} phrase returns a keyed table, so our \texttt{dailyVolume} query uses
+date and ticker as keys. The benchmark removes these keys with \texttt{0!} before sending 
+the results to the cleint.
 
-A symbol is an interned string: q stores the text of each different symbol
-once, and a symbol column only holds references to these values. Our symbol
-column has 619,040 values but only 505 different tickers, so the text of each
-ticker is stored once and not 1,226 times on average. A comparison like
-\texttt{symbol=\textasciigrave AAPL} compares fixed-size references instead of
-comparing text character by character, while in PostgreSQL the ticker is a
-\texttt{TEXT} value stored in every row.
+A symbol is an interned string: q stores each unique symbol once, while the column
+holds references to it. Our symbol column contains 619,040 value but only 505 unique
+tickers, avoiding repeated text storage. Comparisons like
+\texttt{symbol=\textasciigrave AAPL} compare fixed-size references rather than characters,
+unlike PostgreSQL, which stores the ticker as a \texttt{TEXT} value in every row.
 
 \subsection{Data Flow: Tickerplant, Real-Time and Historical Databases}\label{sec:arch-dataflow}
 Figure~\ref{fig:kdb-dataflow} shows the standard kdb+ architecture
@@ -110,11 +106,9 @@ Our data is static and in memory, and we have at most 16 clients, so this
 mode fits our workload, but we didn't test it because we ran out of time
 (Section~\ref{sec:future-work}).
 
-PostgreSQL works differently: it starts one process for each connection, so
-queries from different clients runs on different CPU cores at the same time,
+PostgreSQL works differently; starts one process for each connection, so
+queries from different clients runs on different CPU cores at the same time
 and one query can also use parallel workers (Section~\ref{sec:postgres-intro}).
-Section~\ref{sec:results-concurrency} shows how the two models affect the
-throughput.
 
 \subsection{Scalability}\label{sec:arch-scalability}
 kdb+ can scale both vertically and horizontally. To scale vertically, a q
@@ -122,6 +116,6 @@ process uses more memory for bigger in-memory tables and more secondary threads
 for parallel work. To scale horizontally, an on-disk database is partitioned by
 date so a query only reads the partitions of its dates, and a system can also
 run many q processes, for example more than one HDB process, behind a gateway
-that splits the queries among them \cite{kdbarch}. The Community Edition limits
+that splits the queries amongus them \cite{kdbarch}. The Community Edition limits
 these options to one instance, at most 16\,GB of memory and at most 4 secondary
 threads (Section~\ref{sec:licensing}), and we didn't test any of them.

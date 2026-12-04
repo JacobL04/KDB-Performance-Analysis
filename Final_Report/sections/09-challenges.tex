@@ -31,19 +31,6 @@ this collation depends on the operating system. We added \texttt{COLLATE "C"}
 machine, and Section~\ref{sec:fairness} lists the checks we did after this
 change.
 
-% \subsection{Interpreting the First Timing Results}\label{sec:ch-timing}
-% The q command \texttt{\textbackslash t:1000} gives the total time of 1,000
-% runs, not the time of one run \cite{kdbsyscmds}. Our first spreadsheet
-% recorded these values as the time of an average run. If we read them in this
-% way, kdb+ was slower than PostgreSQL for every query and data volume, which
-% did not agree with the literature (Section~\ref{sec:expected}). We compared the
-% values with the example in the KX documentation and concluded that they were
-% totals, so the time of one run is the value divided by 1,000. The final
-% method removes this doubt: the script
-% \path{bench/direct_timings.q} runs \texttt{\textbackslash t:10000}, divides the
-% total by 10,000, and writes both numbers to the results file. We also learned
-% to record the unit and the method of each measurement with its value.
-
 \subsection{Understanding the Concurrency Results}\label{sec:ch-concurrency}
 By default, q answers one client at a time, so we expected the kdb+ throughput
 to stop growing with more clients, and it did
@@ -66,8 +53,8 @@ to left. Second, it's a vector language, so a loop in another language is
 usually one operation on a whole list in q. Third, there are less examples and
 answers online for q than for SQL.
 
-\todo{How we learned q (draft)} We mostly learned q from the KX documentation
-and its examples, and by trying each expression in the q console before we put
+We mostly learned q from the KX documentation, its examples and YouTube videos
+and by trying each expression in the q console before we put
 it in a script. We compared each q-SQL query with its SQL version and checked
 that both returned the same rows (Table~\ref{tab:queries}). We also split the q
 work, so each of us only had to learn the parts we used: Eli wrote the loader
