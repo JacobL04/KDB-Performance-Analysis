@@ -30,17 +30,15 @@ We try to answer the following questions:
 
 \subsection{Scope and Extensions}\label{sec:scope}
 We added two extensions to the proposal. The first is PostgreSQL 18 as a
-baseline, since without one a latency of 1\,ms doesn't mean much: there is
-nothing to tell if its fast or slow. The second is the concurrency tests with
-1 to 16 clients, which show the effect of the kdb+ execution model
-(Section~\ref{sec:arch-concurrency}) that a test with one client can't show.
+baseline, since we needed something to compare kdb+ with and the second is
+the concurrency tests with 1 to 16 clients, which show the effect of the
+kdb+ execution model (Section~\ref{sec:arch-concurrency}) that a test
+with one client can't show.
 
 We also kept the scope small. We didn't test the update frequency with live
-data, because the dataset has no stream of updates, and we only used in-memory
-tables, with no on-disk storage. There are no kdb+ attributes or PostgreSQL
-indexes, so both systems have to scan the data, and we only tested kdb+ in its
-default mode, not in its multithreaded input mode.
-Section~\ref{sec:future-work} lists all of these as future work.
+data because the dataset has no stream of updates and we only used in-memory
+tables (no on-disk storage). We only tested kdb+ in its
+default mode (not in multithreaded input mode).
 
 \subsection{Changes Since the Proposal}\label{sec:changes}
 Table~\ref{tab:changes} shows what changed after the proposal was approved.
@@ -57,19 +55,18 @@ Table~\ref{tab:changes} shows what changed after the proposal was approved.
 Aspect & Proposal & Final project & Reason \\
 \midrule
 Focus & Stock market analytics application & Performance analysis of kdb+
-  against PostgreSQL & Instructor feedback: the main objective is analyzing
+  against PostgreSQL & Feedback: the main objective is analyzing
   the database system \\
 Data source & Yahoo Finance via the yfinance package & Kaggle S\&P 500 daily
   prices & A full Yahoo Finance download needs a paid plan. The Kaggle dataset
-  is free, close enough and fixed, so all readers get the same rows \\
-Comparison & None & PostgreSQL 18 & Instructor feedback asked what kdb+ would
+  is free \\
+Comparison & None & PostgreSQL 18 & Feedback asked what kdb+ would
   be compared against \\
 kdb+ code & Python with PyKX & q scripts (\texttt{setup.q},
-  \texttt{queries.q}) & q is the native language of kdb+; using it directly is
-  simpler and removes other variables, such as delays in the Python package \\
+  \texttt{queries.q}) & q is the native language of kdb+. It's
+  simpler and removes other variables, like delays in packages \\
 Application & Python and FastAPI server; React front end & Node.js server
-  (Express, node-q and pg); a single HTML page & \todo{Reason for this
-  change (draft)} node-q talks to q directly, so there is no Python layer.
+  (Express, node-q and pg); a single HTML page & node-q talks to q directly (no Python layer).
   The server and the page use one language, and one HTML page needs no build
   step \\
 Live data & Simulated live trading & Static data only; bulk ingestion is

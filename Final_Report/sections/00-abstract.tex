@@ -1,5 +1,5 @@
 \begin{abstract}
-Financial applications have to analyze a lot of time-series data, and fast.
+Financial applications have to analyze a lot of time-series data and fast.
 This report looks at the architecture, the features and the performance of
 kdb+, a column-oriented, in-memory database for time-series data. We picked
 KDB-X Community Edition 5.0, with PostgreSQL 18 as the baseline, and tested
@@ -7,8 +7,8 @@ both systems on the same S\&P 500 dataset of daily prices, at five data volumes
 from 10,000 to 619,040 rows, on the same machine. We measured the latency and
 the throughput of three typical queries with 1 to 16 clients, the time of each
 query inside each database, and the bulk ingestion rate. kdb+ was faster in
-every test, and 27 to 184 times faster inside the database. End to end, it was
-2.3 to 4.4 times faster at 10,000 rows and 11 to 52 times faster at 619,040
+every test, and 27 to 184 times faster inside the database. End to end, it's
+2.3 to 4.4 time faster at 10,000 rows and 11 to 52 times faster at 619,040
 rows, because sending the results took most of the kdb+ latency. One kdb+
 thread served up to about 11,000 queries per second, but its throughput didn't
 grow much after a few clients, since one main thread answers all queries.

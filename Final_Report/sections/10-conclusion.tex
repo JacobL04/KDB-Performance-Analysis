@@ -9,7 +9,7 @@ systems with the same S\&P 500 dataset, at five data volumes from 10,000 to
 \textbf{Q1.} The end-to-end kdb+ latency stayed almost flat as the data grew
 62 times (1.1 to 1.6 times higher), because sending the result took more time
 than the query, while the PostgreSQL latency grew up to 25 times. So kdb+ was
-2.3 to 4.4 times faster at 10,000 rows and 11 to 52 times faster at 619,040
+2.3 to 4.4 times faster at 10,000 row and 11 to 52 times faster at 619,040
 rows.
 
 \textbf{Q2.} One kdb+ thread reached about 7,000 queries/s for stockPrices and
@@ -27,20 +27,19 @@ The most important result is that a column-oriented, in-memory design makes a
 full scan very short: inside kdb+, each of our queries took less than 0.3\,ms,
 27 to 184 times less than in PostgreSQL. Sending the results cost more than
 running the queries, so a application only sees the full advantage of kdb+
-when its queries scan a lot of data.
+when its queries scan a lot of datas.
 
 \subsection{Future Work}\label{sec:future-work}
 \begin{enumerate}
-  \item a full tickerplant pipeline with live ingestion, to measure the effect
-    of the update frequency;
+  \item full tickerplant with live ingestion, to measure the effect
+    of the update frequency
   \item kdb+ attributes and PostgreSQL indexes, to compare the two
-    optimization tools (Section~\ref{sec:feat-optimization});
-  \item multithreaded input mode in kdb+ (\texttt{-p -5001}), which can answer
-    clients in parallel (Section~\ref{sec:arch-concurrency});
+    optimization tools (Section~\ref{sec:feat-optimization})
+  \item multithreaded input mode in kdb+ (\texttt{-p -5001}) (Section~\ref{sec:arch-concurrency})
   \item larger datasets or intraday tick data, and on-disk partitioned
-    databases;
+    databases
   \item other time-series systems, for example TimescaleDB or ClickHouse;
-  \item a native Linux machine without WSL;
+  \item a native Linux machine without WSL
   \item a load generator with more than one process, so that the client doesn't
     limit the throughput (Section~\ref{sec:threats}).
 \end{enumerate}
